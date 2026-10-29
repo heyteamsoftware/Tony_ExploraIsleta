@@ -10,6 +10,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 const APP_PASSWORD = 'isleta';
+const ADMIN_PASSWORD = '(retirada)';
 const TYPES = ['limpieza', 'accesibilidad', 'mobiliario', 'seguridad', 'verde'];
 // Zona permitida (La Isleta y alrededores): lat min, lat max, lng min, lng max
 const BOUNDS = [28.140, 28.195, -15.455, -15.395];
@@ -35,9 +36,11 @@ function clean(string $s, int $max): string {
     return mb_substr($s, 0, $max);
 }
 
-// --- Contraseña ---
-$key = (string)($_SERVER['HTTP_X_APP_KEY'] ?? '');
-if (!hash_equals(APP_PASSWORD, $key)) fail('Contraseña incorrecta', 401);
+// --- Contraseñas ---
+$key      = (string)($_SERVER['HTTP_X_APP_KEY'] ?? '');
+$adminKey = (string)($_SERVER['HTTP_X_ADMIN_KEY'] ?? '');
+$isAdmin  = $adminKey !== '' && hash_equals(ADMIN_PASSWORD, $adminKey);
+if (!$isAdmin && !hash_equals(APP_PASSWORD, $key)) fail('Contraseña incorrecta', 401);
 
 // --- Base de datos ---
 try {
@@ -61,6 +64,11 @@ try {
 }
 
 $action = $_GET['action'] ?? 'list';
+
+// El nombre "admin" está reservado para quien tenga la contraseña de administración
+if (!$isAdmin && mb_strtolower(trim((string)($_POST['author'] ?? ''))) === 'admin') {
+    fail('El nombre "admin" está reservado', 403);
+}
 
 switch ($action) {
     case 'list':
@@ -113,14 +121,71 @@ switch ($action) {
         if (mb_strtolower($pin['author']) !== mb_strtolower($author)) {
             fail('Solo quien creó la marca puede borrarla', 403);
         }
-        foreach (['photo', 'thumb'] as $f) {
-            if ($pin[$f] && is_file(__DIR__ . '/' . $pin[$f])) @unlink(__DIR__ . '/' . $pin[$f]);
-        }
-        $db->prepare('DELETE FROM pins WHERE id = ?')->execute([$id]);
+        deletePin($db, $pin);
         out(['ok' => true]);
+
+    // ---------- Administración (cabecera X-Admin-Key) ----------
+    case 'admin_login':
+        if (!$isAdmin) fail('Contraseña de administración incorrecta', 401);
+        out(['ok' => true]);
+
+    case 'admin_update':
+        if (!$isAdmin) fail('No autorizado', 401);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('Método no permitido', 405);
+        $id     = (int)($_POST['id'] ?? 0);
+        $type   = (string)($_POST['type'] ?? '');
+        $desc   = clean((string)($_POST['description'] ?? ''), 1000);
+        $author = clean((string)($_POST['author'] ?? ''), 40);
+        if (!in_array($type, TYPES, true)) fail('Tipo de marca no válido');
+        if ($author === '') fail('Falta el nombre');
+        $st = $db->prepare('SELECT * FROM pins WHERE id = ?');
+        $st->execute([$id]);
+        $old = $st->fetch();
+        if (!$old) fail('La marca no existe', 404);
+
+        $newPhoto = !empty($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE;
+        if ($newPhoto || !empty($_POST['remove_photo'])) {
+            $photo = $thumb = null;
+            if ($newPhoto) {
+                if ($_FILES['photo']['error'] !== UPLOAD_ERR_OK) fail('No se pudo subir la foto');
+                [$photo, $thumb] = savePhoto($_FILES['photo']['tmp_name'], $uploadDir);
+            }
+            foreach (['photo', 'thumb'] as $f) {
+                if ($old[$f] && is_file(__DIR__ . '/' . $old[$f])) @unlink(__DIR__ . '/' . $old[$f]);
+            }
+            $db->prepare('UPDATE pins SET photo = ?, thumb = ? WHERE id = ?')->execute([$photo, $thumb, $id]);
+        }
+        $db->prepare('UPDATE pins SET type = ?, description = ?, author = ? WHERE id = ?')
+           ->execute([$type, $desc, $author, $id]);
+        $st = $db->prepare('SELECT * FROM pins WHERE id = ?');
+        $st->execute([$id]);
+        $pin = $st->fetch();
+        $pin['id'] = (int)$pin['id']; $pin['lat'] = (float)$pin['lat']; $pin['lng'] = (float)$pin['lng'];
+        out(['ok' => true, 'pin' => $pin]);
+
+    case 'admin_delete':
+        if (!$isAdmin) fail('No autorizado', 401);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('Método no permitido', 405);
+        $ids = array_filter(array_map('intval', explode(',', (string)($_POST['ids'] ?? ''))));
+        if (!$ids) fail('No hay marcas seleccionadas');
+        $st = $db->prepare('SELECT * FROM pins WHERE id = ?');
+        $deleted = 0;
+        foreach ($ids as $id) {
+            $st->execute([$id]);
+            if ($pin = $st->fetch()) { deletePin($db, $pin); $deleted++; }
+        }
+        out(['ok' => true, 'deleted' => $deleted]);
 
     default:
         fail('Acción no válida');
+}
+
+/** Borra una marca y sus fotos. */
+function deletePin(PDO $db, array $pin): void {
+    foreach (['photo', 'thumb'] as $f) {
+        if ($pin[$f] && is_file(__DIR__ . '/' . $pin[$f])) @unlink(__DIR__ . '/' . $pin[$f]);
+    }
+    $db->prepare('DELETE FROM pins WHERE id = ?')->execute([(int)$pin['id']]);
 }
 
 /**

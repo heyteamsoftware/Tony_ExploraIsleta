@@ -13,6 +13,10 @@ Mapa colaborativo para que el alumnado explore el barrio de **La Isleta** (Las P
 4. Todo el mundo ve todas las marcas. Al tocar una se ve el tipo, autor, fecha, descripción y la foto (miniatura que se amplía al tocarla).
 5. Quien creó una marca puede borrarla.
 
+### Modo administrador
+
+Entrando con el nombre **`admin`** y la contraseña de administración se activa el modo administrador (barra superior granate). Al tocar cualquier marca aparecen los botones **Editar marca** (tipo, descripción y foto: cambiarla o quitarla) y **Borrar marca**. El nombre `admin` está reservado: no se puede usar con la contraseña normal.
+
 ### Tipos de marca
 
 | Color | Tipo | Ejemplos |
@@ -33,7 +37,8 @@ La foto se reduce primero en el móvil (máx. 1280 px) y después el servidor la
 index.html            Interfaz
 css/style.css         Estilos
 js/app.js             Lógica del mapa (Leaflet + OpenStreetMap)
-api.php               API: list / create / delete (PHP + SQLite)
+js/types.js           Los 5 tipos de marca (colores, iconos)
+api.php               API: list / create / delete + admin_login / admin_update / admin_delete (PHP + SQLite)
 data/                 Base de datos SQLite (no se sube a git, acceso bloqueado)
 uploads/              Fotos (no se suben a git)
 manifest.webmanifest  Para "Añadir a pantalla de inicio"
@@ -49,4 +54,4 @@ scp -i servidor-apps.key -r index.html api.php manifest.webmanifest .htaccess cs
 
 Las carpetas `data/` y `uploads/` deben pertenecer a `www-data` para que PHP pueda escribir.
 
-Para cambiar la contraseña, edita `APP_PASSWORD` en `api.php`.
+Para cambiar las contraseñas, edita `APP_PASSWORD` y `ADMIN_PASSWORD` en `api.php`.

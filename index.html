@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="img/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="css/style.css?v=2">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
 
@@ -77,7 +77,7 @@
   <!-- Nueva marca -->
   <div id="newSheet" class="sheet hidden" role="dialog" aria-label="Nueva marca">
     <div class="sheet-head">
-      <h2>Nueva marca</h2>
+      <h2 id="newTitle">Nueva marca</h2>
       <button class="close" data-close="newSheet" aria-label="Cancelar">✕</button>
     </div>
     <form id="newForm">
@@ -116,6 +116,7 @@
       <img id="viewThumb" alt="Foto de la incidencia">
       <span>Toca para ampliar</span>
     </button>
+    <button id="viewEdit" class="btn primary big hidden">✏️ Editar marca</button>
     <button id="viewDelete" class="btn danger hidden">Borrar mi marca</button>
   </div>
 
@@ -128,6 +129,7 @@
   <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/types.js?v=1"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>

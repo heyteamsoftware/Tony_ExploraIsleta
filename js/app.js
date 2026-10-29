@@ -12,20 +12,15 @@
   const PIN_BOUNDS = L.latLngBounds([28.140, -15.455], [28.195, -15.395]);
   const REFRESH_MS = 20000;
 
-  const TYPES = {
-    limpieza:      { name: 'Limpieza y residuos',  hint: 'Basura, contenedores, suciedad, pintadas', color: '#e8a400', icon: '🗑️' },
-    accesibilidad: { name: 'Accesibilidad',        hint: 'Aceras rotas, escalones, sin rampa',        color: '#1e6fd9', icon: '♿' },
-    mobiliario:    { name: 'Mobiliario urbano',    hint: 'Bancos, farolas, papeleras, señales',       color: '#7b3fb5', icon: '🪑' },
-    seguridad:     { name: 'Seguridad y tráfico',  hint: 'Pasos de peatones, iluminación, coches',    color: '#d32f2f', icon: '🚸' },
-    verde:         { name: 'Zonas verdes y costa', hint: 'Árboles, parques, jardines, playa',         color: '#2e7d32', icon: '🌳' },
-  };
+  const TYPES = window.EXPLORA_TYPES;
 
   // ---------- Estado ----------
-  let user = loadUser();          // { name, key }
+  let user = loadUser();          // { name, key, admin }
   let pins = [];                  // datos del servidor
   const markers = new Map();      // id -> marcador
   const hidden = new Set();       // tipos ocultos
   let newLatLng = null, tempMarker = null, selectedType = null, photoBlob = null;
+  let editingPin = null, removeOldPhoto = false;   // modo administrador: marca en edición
   let myPos = null, myMarker = null, myAccuracy = null, watchId = null, followMe = false;
   let refreshTimer = null;
 
@@ -44,7 +39,7 @@
 
   // ---------- API ----------
   async function api(action, body) {
-    const opts = { headers: { 'X-App-Key': user ? user.key : '' } };
+    const opts = { headers: { [user && user.admin ? 'X-Admin-Key' : 'X-App-Key']: user ? user.key : '' } };
     if (body) { opts.method = 'POST'; opts.body = body; }
     const res = await fetch(`${API}?action=${action}`, opts);
     let data;
@@ -80,10 +75,14 @@
     const seen = new Set();
     for (const p of pins) {
       seen.add(p.id);
-      if (markers.has(p.id)) continue;
+      const sig = JSON.stringify(p);
+      const old = markers.get(p.id);
+      if (old && old.sig === sig) continue;
+      if (old) old.remove();   // la marca se ha editado: se vuelve a crear
       const m = L.marker([p.lat, p.lng], { icon: pinIcon(p.type), title: TYPES[p.type]?.name || '' });
       m.on('click', (e) => { L.DomEvent.stopPropagation(e); openView(p); });
       m.pinType = p.type;
+      m.sig = sig;
       markers.set(p.id, m);
     }
     for (const [id, m] of markers) {
@@ -174,6 +173,7 @@
     $('newDesc').value = '';
     $('newError').textContent = '';
     setPhoto(null);
+    setEditMode(null);
     renderTypeGrid();
     show('newSheet');
     $('hint').classList.add('hidden');
@@ -183,12 +183,32 @@
     if (pt.y > target) map.panBy([0, pt.y - target]);
   });
 
+  // Misma hoja para crear y (modo admin) editar una marca
+  function setEditMode(p) {
+    editingPin = p;
+    removeOldPhoto = false;
+    $('newTitle').textContent = p ? `Editar marca de ${p.author}` : 'Nueva marca';
+    $('newSubmit').textContent = p ? 'Guardar cambios' : 'Guardar marca';
+  }
+
+  function openEdit(p) {
+    closeSheets();
+    setEditMode(p);
+    selectedType = p.type;
+    $('newDesc').value = p.description;
+    $('newError').textContent = '';
+    setPhoto(null, p.thumb);
+    renderTypeGrid();
+    show('newSheet');
+  }
+
   function renderTypeGrid() {
     const grid = $('typeGrid');
     grid.replaceChildren();
     for (const [key, t] of Object.entries(TYPES)) {
       const b = typeButton(t);
       b.type = 'button';
+      if (key === selectedType) b.classList.add('selected');
       b.onclick = () => {
         selectedType = key;
         grid.querySelectorAll('.type-btn').forEach((x) => x.classList.toggle('selected', x === b));
@@ -226,14 +246,19 @@
   }
   $('photoCamera').onchange = (e) => onPhoto(e.target);
   $('photoGallery').onchange = (e) => onPhoto(e.target);
-  $('photoRemove').onclick = () => setPhoto(null);
+  $('photoRemove').onclick = () => {
+    if (editingPin && editingPin.photo) removeOldPhoto = true;
+    setPhoto(null);
+  };
 
-  function setPhoto(blob) {
+  // blob: foto nueva; url: foto que ya tenía la marca (al editar)
+  function setPhoto(blob, url) {
     photoBlob = blob;
     const box = $('photoPreview');
     const img = box.querySelector('img');
-    if (img.src) URL.revokeObjectURL(img.src);
+    if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
     if (blob) { img.src = URL.createObjectURL(blob); box.classList.remove('hidden'); }
+    else if (url) { img.src = url; box.classList.remove('hidden'); }
     else { img.removeAttribute('src'); box.classList.add('hidden'); }
   }
 
@@ -260,6 +285,7 @@
   $('newForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!selectedType) { $('newError').textContent = 'Elige qué tipo de marca es'; return; }
+    if (editingPin) return saveEdit();
     const fd = new FormData();
     fd.append('type', selectedType);
     fd.append('lat', newLatLng.lat.toFixed(6));
@@ -283,6 +309,31 @@
     }
   });
 
+  async function saveEdit() {
+    const p = editingPin;
+    const fd = new FormData();
+    fd.append('id', p.id);
+    fd.append('type', selectedType);
+    fd.append('description', $('newDesc').value.trim());
+    fd.append('author', p.author);
+    if (photoBlob) fd.append('photo', photoBlob, 'foto.jpg');
+    else if (removeOldPhoto) fd.append('remove_photo', '1');
+    const btn = $('newSubmit');
+    btn.disabled = true; btn.textContent = 'Guardando…';
+    try {
+      const data = await api('admin_update', fd);
+      pins = pins.map((x) => (x.id === data.pin.id ? data.pin : x));
+      closeSheets();
+      renderPins();
+      toast('Cambios guardados');
+    } catch (err) {
+      if (err.status === 401) return logout();
+      $('newError').textContent = err.message || 'No se pudo guardar';
+    } finally {
+      btn.disabled = false; btn.textContent = 'Guardar cambios';
+    }
+  }
+
   // ---------- Ver marca ----------
   function openView(p) {
     closeSheets();
@@ -301,13 +352,17 @@
     }
     const del = $('viewDelete');
     const mine = p.author.toLowerCase() === user.name.toLowerCase();
-    del.classList.toggle('hidden', !mine);
+    del.classList.toggle('hidden', !mine && !user.admin);
+    del.textContent = mine ? 'Borrar mi marca' : 'Borrar marca (admin)';
+    $('viewEdit').classList.toggle('hidden', !user.admin);
+    $('viewEdit').onclick = () => openEdit(p);
     del.onclick = async () => {
-      if (!confirm('¿Borrar esta marca?')) return;
+      if (!confirm('¿Borrar esta marca? No se puede deshacer.')) return;
       const fd = new FormData();
-      fd.append('id', p.id); fd.append('author', user.name);
+      if (user.admin) fd.append('ids', p.id);
+      else { fd.append('id', p.id); fd.append('author', user.name); }
       try {
-        await api('delete', fd);
+        await api(user.admin ? 'admin_delete' : 'delete', fd);
         pins = pins.filter((x) => x.id !== p.id);
         closeSheets(); renderPins(); toast('Marca borrada');
       } catch (err) { toast(err.message); }
@@ -373,9 +428,11 @@
     const name = $('loginName').value.trim();
     const key = $('loginPass').value;
     if (!name) return;
-    user = { name, key };
+    // Nombre "admin" + contraseña de administración = modo administrador
+    const admin = name.toLowerCase() === 'admin';
+    user = { name: admin ? 'admin' : name, key, admin };
     try {
-      await api('list');
+      await api(admin ? 'admin_login' : 'list');
       saveUser(user);
       start();
     } catch (err) {
@@ -394,12 +451,14 @@
     closeSheets();
     $('loginPass').value = '';
     $('loginError').textContent = '';
+    document.body.classList.remove('admin-mode');
     show('login');
   }
 
   function start() {
     $('login').classList.add('hidden');
-    $('userLabel').textContent = `Hola, ${user.name}`;
+    $('userLabel').textContent = user.admin ? 'Modo administrador · puedes editar todas' : `Hola, ${user.name}`;
+    document.body.classList.toggle('admin-mode', !!user.admin);
     $('hint').classList.remove('hidden');
     setTimeout(() => map.invalidateSize(), 50);
     loadPins();
