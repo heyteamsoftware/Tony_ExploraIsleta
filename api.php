@@ -1,0 +1,159 @@
+<?php
+/**
+ * Explora Isleta - API
+ * Acciones: list (GET), create (POST multipart), delete (POST)
+ * Todas las peticiones llevan la contraseña de la app en la cabecera X-App-Key.
+ */
+declare(strict_types=1);
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+const APP_PASSWORD = 'isleta';
+const TYPES = ['limpieza', 'accesibilidad', 'mobiliario', 'seguridad', 'verde'];
+// Zona permitida (La Isleta y alrededores): lat min, lat max, lng min, lng max
+const BOUNDS = [28.140, 28.195, -15.455, -15.395];
+const PHOTO_MAX = 1024;   // lado mayor de la foto ampliada (px)
+const THUMB_MAX = 240;    // lado mayor de la miniatura (px)
+
+$dataDir   = __DIR__ . '/data';
+$uploadDir = __DIR__ . '/uploads';
+foreach ([$dataDir, $uploadDir] as $d) {
+    if (!is_dir($d)) mkdir($d, 0775, true);
+}
+
+function out(array $data, int $code = 200): void {
+    http_response_code($code);
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+function fail(string $msg, int $code = 400): void {
+    out(['ok' => false, 'error' => $msg], $code);
+}
+function clean(string $s, int $max): string {
+    $s = trim(preg_replace('/[\x00-\x09\x0B-\x1F\x7F]/u', '', $s) ?? '');
+    return mb_substr($s, 0, $max);
+}
+
+// --- Contraseña ---
+$key = (string)($_SERVER['HTTP_X_APP_KEY'] ?? '');
+if (!hash_equals(APP_PASSWORD, $key)) fail('Contraseña incorrecta', 401);
+
+// --- Base de datos ---
+try {
+    $db = new PDO('sqlite:' . $dataDir . '/isleta.sqlite');
+    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    $db->exec('PRAGMA journal_mode=WAL');
+    $db->exec('CREATE TABLE IF NOT EXISTS pins (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        description TEXT NOT NULL DEFAULT "",
+        author TEXT NOT NULL,
+        photo TEXT,
+        thumb TEXT,
+        created_at TEXT NOT NULL
+    )');
+} catch (Throwable $e) {
+    fail('Error de base de datos', 500);
+}
+
+$action = $_GET['action'] ?? 'list';
+
+switch ($action) {
+    case 'list':
+        $rows = $db->query('SELECT * FROM pins ORDER BY id ASC')->fetchAll();
+        foreach ($rows as &$r) {
+            $r['id']  = (int)$r['id'];
+            $r['lat'] = (float)$r['lat'];
+            $r['lng'] = (float)$r['lng'];
+        }
+        out(['ok' => true, 'pins' => $rows]);
+
+    case 'create':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('Método no permitido', 405);
+        $type   = (string)($_POST['type'] ?? '');
+        $lat    = filter_var($_POST['lat'] ?? null, FILTER_VALIDATE_FLOAT);
+        $lng    = filter_var($_POST['lng'] ?? null, FILTER_VALIDATE_FLOAT);
+        $desc   = clean((string)($_POST['description'] ?? ''), 1000);
+        $author = clean((string)($_POST['author'] ?? ''), 40);
+
+        if (!in_array($type, TYPES, true)) fail('Tipo de marca no válido');
+        if ($lat === false || $lng === false) fail('Posición no válida');
+        if ($lat < BOUNDS[0] || $lat > BOUNDS[1] || $lng < BOUNDS[2] || $lng > BOUNDS[3]) {
+            fail('La marca tiene que estar dentro de La Isleta');
+        }
+        if ($author === '') fail('Falta el nombre');
+
+        $photo = null;
+        $thumb = null;
+        if (!empty($_FILES['photo']) && $_FILES['photo']['error'] !== UPLOAD_ERR_NO_FILE) {
+            if ($_FILES['photo']['error'] !== UPLOAD_ERR_OK) fail('No se pudo subir la foto');
+            [$photo, $thumb] = savePhoto($_FILES['photo']['tmp_name'], $uploadDir);
+        }
+
+        $st = $db->prepare('INSERT INTO pins (type, lat, lng, description, author, photo, thumb, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $st->execute([$type, $lat, $lng, $desc, $author, $photo, $thumb, gmdate('c')]);
+        $id = (int)$db->lastInsertId();
+        $pin = $db->query('SELECT * FROM pins WHERE id = ' . $id)->fetch();
+        $pin['id'] = $id; $pin['lat'] = (float)$pin['lat']; $pin['lng'] = (float)$pin['lng'];
+        out(['ok' => true, 'pin' => $pin]);
+
+    case 'delete':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('Método no permitido', 405);
+        $id     = (int)($_POST['id'] ?? 0);
+        $author = clean((string)($_POST['author'] ?? ''), 40);
+        $st = $db->prepare('SELECT * FROM pins WHERE id = ?');
+        $st->execute([$id]);
+        $pin = $st->fetch();
+        if (!$pin) fail('La marca no existe', 404);
+        if (mb_strtolower($pin['author']) !== mb_strtolower($author)) {
+            fail('Solo quien creó la marca puede borrarla', 403);
+        }
+        foreach (['photo', 'thumb'] as $f) {
+            if ($pin[$f] && is_file(__DIR__ . '/' . $pin[$f])) @unlink(__DIR__ . '/' . $pin[$f]);
+        }
+        $db->prepare('DELETE FROM pins WHERE id = ?')->execute([$id]);
+        out(['ok' => true]);
+
+    default:
+        fail('Acción no válida');
+}
+
+/**
+ * Recodifica la foto con GD (quita metadatos y garantiza que es una imagen)
+ * y genera dos versiones: ampliada (1024px) y miniatura (240px).
+ */
+function savePhoto(string $tmp, string $uploadDir): array {
+    $data = @file_get_contents($tmp);
+    if ($data === false || strlen($data) > 8 * 1024 * 1024) fail('Foto demasiado grande');
+    $src = @imagecreatefromstring($data);
+    if (!$src) fail('El archivo no es una imagen válida');
+
+    $name  = bin2hex(random_bytes(8));
+    $photo = 'uploads/' . $name . '.jpg';
+    $thumb = 'uploads/' . $name . '_t.jpg';
+
+    writeResized($src, __DIR__ . '/' . $photo, PHOTO_MAX, 68);
+    writeResized($src, __DIR__ . '/' . $thumb, THUMB_MAX, 60);
+    imagedestroy($src);
+    return [$photo, $thumb];
+}
+
+function writeResized($src, string $dest, int $max, int $quality): void {
+    $w = imagesx($src);
+    $h = imagesy($src);
+    $scale = min(1, $max / max($w, $h));
+    $nw = max(1, (int)round($w * $scale));
+    $nh = max(1, (int)round($h * $scale));
+    $dst = imagecreatetruecolor($nw, $nh);
+    $white = imagecolorallocate($dst, 255, 255, 255);
+    imagefill($dst, 0, 0, $white);
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+    imageinterlace($dst, true);
+    imagejpeg($dst, $dest, $quality);
+    imagedestroy($dst);
+}

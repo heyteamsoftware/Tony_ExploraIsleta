@@ -1,0 +1,5 @@
+# Solo se sirven imagenes
+<FilesMatch "\.(?!jpe?g$)[^.]+$">
+  Require all denied
+</FilesMatch>
+Options -Indexes

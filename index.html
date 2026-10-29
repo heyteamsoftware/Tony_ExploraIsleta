@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Explora Isleta - CIFP Tony Gallardo</title>
+  <meta name="description" content="Mapa colaborativo para detectar mejoras en el barrio de La Isleta">
+  <meta name="theme-color" content="#0b4377">
+  <link rel="icon" type="image/png" href="img/icon-192.png">
+  <link rel="apple-touch-icon" href="img/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="css/style.css?v=2">
+</head>
+<body>
+
+  <!-- ===== Pantalla de entrada ===== -->
+  <section id="login" class="login hidden">
+    <form id="loginForm" class="login-card" autocomplete="on">
+      <img src="img/logo.png" alt="Logo CIFP Tony Gallardo" class="login-logo">
+      <h1>Explora Isleta</h1>
+      <p class="sub">CIFP Tony Gallardo</p>
+      <label>Tu nombre
+        <input id="loginName" name="name" type="text" maxlength="40" required autocomplete="nickname" placeholder="Ej: Laura 1ºB">
+      </label>
+      <label>Contraseña
+        <input id="loginPass" name="password" type="password" required autocomplete="current-password">
+      </label>
+      <p id="loginError" class="error" role="alert"></p>
+      <button type="submit" class="btn primary big">Entrar</button>
+    </form>
+  </section>
+
+  <!-- ===== App ===== -->
+  <header class="topbar">
+    <img src="img/logo.png" alt="" class="topbar-logo">
+    <div class="topbar-title">
+      <strong>Explora Isleta</strong>
+      <span id="userLabel"></span>
+    </div>
+    <button id="btnLegend" class="btn ghost small" aria-label="Filtrar tipos">Filtros</button>
+    <button id="btnLogout" class="btn ghost small">Salir</button>
+  </header>
+
+  <div id="map" aria-label="Mapa de La Isleta"></div>
+
+  <div id="hint" class="hint">Toca el mapa para dejar una marca</div>
+
+  <!-- Controles de navegación -->
+  <div class="nav-controls">
+    <div class="pad" aria-label="Mover el mapa">
+      <button data-pan="up"    class="pad-btn up"    aria-label="Mover arriba">▲</button>
+      <button data-pan="left"  class="pad-btn left"  aria-label="Mover a la izquierda">◀</button>
+      <button id="btnHome"     class="pad-btn mid"   aria-label="Centrar en La Isleta" title="Centrar en La Isleta">⌂</button>
+      <button data-pan="right" class="pad-btn right" aria-label="Mover a la derecha">▶</button>
+      <button data-pan="down"  class="pad-btn down"  aria-label="Mover abajo">▼</button>
+    </div>
+  </div>
+  <div class="side-controls">
+    <button id="btnZoomIn"  class="ctl" aria-label="Acercar">+</button>
+    <button id="btnZoomOut" class="ctl" aria-label="Alejar">−</button>
+    <button id="btnLocate"  class="ctl locate" aria-label="Mi ubicación" title="Mi ubicación">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+  </div>
+
+  <!-- Filtros / leyenda -->
+  <div id="legend" class="sheet hidden" role="dialog" aria-label="Tipos de marca">
+    <div class="sheet-head">
+      <h2>Tipos de marca</h2>
+      <button class="close" data-close="legend" aria-label="Cerrar">✕</button>
+    </div>
+    <p class="muted">Toca un tipo para mostrarlo u ocultarlo en el mapa.</p>
+    <div id="legendList" class="legend-list"></div>
+  </div>
+
+  <!-- Nueva marca -->
+  <div id="newSheet" class="sheet hidden" role="dialog" aria-label="Nueva marca">
+    <div class="sheet-head">
+      <h2>Nueva marca</h2>
+      <button class="close" data-close="newSheet" aria-label="Cancelar">✕</button>
+    </div>
+    <form id="newForm">
+      <p class="label">¿Qué has encontrado?</p>
+      <div id="typeGrid" class="type-grid"></div>
+      <label class="label" for="newDesc">Detalles</label>
+      <textarea id="newDesc" maxlength="1000" rows="3" placeholder="Describe qué pasa y qué se podría mejorar"></textarea>
+      <div class="photo-row">
+        <label class="btn outline">
+          📷 Hacer foto
+          <input id="photoCamera" type="file" accept="image/*" capture="environment" hidden>
+        </label>
+        <label class="btn outline">
+          🖼️ Galería
+          <input id="photoGallery" type="file" accept="image/*" hidden>
+        </label>
+      </div>
+      <div id="photoPreview" class="photo-preview hidden">
+        <img alt="Vista previa de la foto">
+        <button type="button" id="photoRemove" class="btn ghost small">Quitar foto</button>
+      </div>
+      <p id="newError" class="error" role="alert"></p>
+      <button id="newSubmit" type="submit" class="btn primary big">Guardar marca</button>
+    </form>
+  </div>
+
+  <!-- Ver marca -->
+  <div id="viewSheet" class="sheet hidden" role="dialog" aria-label="Detalle de la marca">
+    <div class="sheet-head">
+      <h2 id="viewType"></h2>
+      <button class="close" data-close="viewSheet" aria-label="Cerrar">✕</button>
+    </div>
+    <p id="viewMeta" class="muted"></p>
+    <p id="viewDesc" class="view-desc"></p>
+    <button id="viewThumbBtn" class="thumb-btn hidden" aria-label="Ampliar foto">
+      <img id="viewThumb" alt="Foto de la incidencia">
+      <span>Toca para ampliar</span>
+    </button>
+    <button id="viewDelete" class="btn danger hidden">Borrar mi marca</button>
+  </div>
+
+  <!-- Foto ampliada -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-label="Foto ampliada">
+    <img id="lightboxImg" alt="Foto ampliada">
+    <button class="close light" data-close="lightbox" aria-label="Cerrar">✕</button>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script src="js/app.js?v=3"></script>
+</body>
+</html>
