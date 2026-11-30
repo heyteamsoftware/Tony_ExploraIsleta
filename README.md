@@ -2,7 +2,7 @@
 
 Mapa colaborativo para que el alumnado explore el barrio de **La Isleta** (Las Palmas de Gran Canaria) y marque con chinchetas las cosas que se pueden mejorar.
 
-**App:** https://myappsserver.duckdns.org/exploraisleta/
+**App:** https://cifptonygallardo.sargo-kanyu.ts.net/exploraisleta/
 **Contraseña de entrada:** `isleta`
 
 ## Cómo funciona
@@ -46,12 +46,26 @@ manifest.webmanifest  Para "Añadir a pantalla de inicio"
 
 Requisitos del servidor: Apache con `AllowOverride All`, PHP 8 con `pdo_sqlite`, `gd` y `mbstring`.
 
-## Despliegue
+## Despliegue (TGSERVER)
+
+Desde el 30/11/2026 la app está en **TGSERVER**, el servidor del centro, en la carpeta `/var/www/html/exploraisleta/`.
+
+- Dirección pública: https://cifptonygallardo.sargo-kanyu.ts.net/exploraisleta/
+- Desde la red del centro: https://172.30.61.200/exploraisleta/ (certificado propio: el navegador avisa)
+
+Los archivos se suben por SFTP con el usuario `webdeploy`. La contraseña se la pides a Fernando; no se escribe en ningún sitio.
 
 ```bash
-scp -i servidor-apps.key -r index.html api.php manifest.webmanifest .htaccess css js img ubuntu@129.151.249.242:/var/www/html/exploraisleta/
+sftp webdeploy@172.30.61.200
 ```
 
-Las carpetas `data/` y `uploads/` deben pertenecer a `www-data` para que PHP pueda escribir.
+- El usuario está enjaulado: la app está en `/html/exploraisleta/`.
+- Desde fuera del centro solo funciona con Tailscale (host `cifptonygallardo`). El puerto 22 no está abierto a Internet.
+- Sube solo el código: `index.html`, `api.php`, `manifest.webmanifest`, `.htaccess`, `css/`, `js/` e `img/`.
+- **No subas nunca** `data/` ni `uploads/`, porque guardan las marcas y fotos reales. Tampoco subas `.git`.
+- Los ficheros deben quedar como `www-data:www-data`, con carpetas `2775` y ficheros `664`.
+- Antes de sobrescribir datos reales, haz copia. Después de cada cambio, prueba la dirección pública.
+
+No hay despliegue automático desde GitHub. El servidor antiguo (Oracle) está congelado y no se usa.
 
 Para cambiar las contraseñas, edita `APP_PASSWORD` y `ADMIN_PASSWORD` en `api.php`.
