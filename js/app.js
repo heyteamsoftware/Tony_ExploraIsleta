@@ -395,10 +395,44 @@
   }
   $('btnLegend').onclick = () => { const open = !$('legend').classList.contains('hidden'); closeSheets(); if (!open) show('legend'); };
 
+  // ---------- Cambiar contraseñas (modo admin) ----------
+  $('btnKeys').onclick = () => {
+    closeSheets();
+    $('keyApp').value = ''; $('keyAdmin').value = ''; $('keysError').textContent = '';
+    show('keysSheet');
+  };
+  $('keyShow').onchange = () => {
+    const type = $('keyShow').checked ? 'text' : 'password';
+    $('keyApp').type = type; $('keyAdmin').type = type;
+  };
+  $('keysForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const app = $('keyApp').value, admin = $('keyAdmin').value;
+    if (!app && !admin) { $('keysError').textContent = 'Escribe al menos una contraseña nueva'; return; }
+    if (app && admin && app === admin) { $('keysError').textContent = 'Las dos contraseñas tienen que ser distintas'; return; }
+    if (app && !confirm('Todo el alumnado tendrá que volver a entrar con la nueva contraseña. ¿Seguir?')) return;
+    const fd = new FormData();
+    fd.append('app_password', app);
+    fd.append('admin_password', admin);
+    const btn = $('keysSubmit');
+    btn.disabled = true;
+    try {
+      await api('admin_passwords', fd);
+      if (admin) { user.key = admin; saveUser(user); }
+      closeSheets();
+      toast('Contraseñas cambiadas. Apúntalas en un sitio seguro.');
+    } catch (err) {
+      if (err.status === 401) return logout();
+      $('keysError').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   // ---------- Hojas / avisos ----------
   function show(id) { $(id).classList.remove('hidden'); }
   function closeSheets() {
-    ['newSheet', 'viewSheet', 'legend', 'lightbox'].forEach((id) => $(id).classList.add('hidden'));
+    ['newSheet', 'viewSheet', 'legend', 'lightbox', 'keysSheet'].forEach((id) => $(id).classList.add('hidden'));
     if (tempMarker) { tempMarker.remove(); tempMarker = null; }
   }
   document.querySelectorAll('[data-close]').forEach((b) => {

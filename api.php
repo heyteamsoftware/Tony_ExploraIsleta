@@ -2,15 +2,18 @@
 /**
  * Explora Isleta - API
  * Acciones: list (GET), create (POST multipart), delete (POST)
+ *           admin_login, admin_update, admin_delete, admin_passwords (cabecera X-Admin-Key)
  * Todas las peticiones llevan la contraseña de la app en la cabecera X-App-Key.
+ *
+ * Las contraseñas NO están en el código: data/config.php guarda solo sus hashes
+ * (no se sube a git y la web no lo sirve). Se cambian desde la app en modo admin.
  */
 declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-const APP_PASSWORD = 'isleta';
-const ADMIN_PASSWORD = '(retirada)';
+const CONFIG_FILE = __DIR__ . '/data/config.php';
 const TYPES = ['limpieza', 'accesibilidad', 'mobiliario', 'seguridad', 'verde'];
 // Zona permitida (La Isleta y alrededores): lat min, lat max, lng min, lng max
 const BOUNDS = [28.140, 28.195, -15.455, -15.395];
@@ -36,11 +39,28 @@ function clean(string $s, int $max): string {
     return mb_substr($s, 0, $max);
 }
 
-// --- Contraseñas ---
+// --- Contraseñas (hashes en data/config.php) ---
+function loadConfig(): array {
+    if (!is_file(CONFIG_FILE)) fail('Falta configurar las contraseñas en el servidor (data/config.php)', 500);
+    $c = include CONFIG_FILE;
+    if (!is_array($c) || empty($c['app_hash']) || empty($c['admin_hash'])) fail('Configuración del servidor no válida', 500);
+    return $c;
+}
+function saveConfig(array $c): void {
+    $code = "<?php\n// Generado por api.php: solo hashes, nunca contraseñas.\nreturn " . var_export($c, true) . ";\n";
+    $tmp = CONFIG_FILE . '.tmp';
+    if (file_put_contents($tmp, $code, LOCK_EX) === false || !rename($tmp, CONFIG_FILE)) {
+        fail('No se pudieron guardar las contraseñas', 500);
+    }
+    @chmod(CONFIG_FILE, 0664);
+    if (function_exists('opcache_invalidate')) opcache_invalidate(CONFIG_FILE, true);
+}
+
+$config   = loadConfig();
 $key      = (string)($_SERVER['HTTP_X_APP_KEY'] ?? '');
 $adminKey = (string)($_SERVER['HTTP_X_ADMIN_KEY'] ?? '');
-$isAdmin  = $adminKey !== '' && hash_equals(ADMIN_PASSWORD, $adminKey);
-if (!$isAdmin && !hash_equals(APP_PASSWORD, $key)) fail('Contraseña incorrecta', 401);
+$isAdmin  = $adminKey !== '' && password_verify($adminKey, $config['admin_hash']);
+if (!$isAdmin && ($key === '' || !password_verify($key, $config['app_hash']))) fail('Contraseña incorrecta', 401);
 
 // --- Base de datos ---
 try {
@@ -162,6 +182,29 @@ switch ($action) {
         $pin = $st->fetch();
         $pin['id'] = (int)$pin['id']; $pin['lat'] = (float)$pin['lat']; $pin['lng'] = (float)$pin['lng'];
         out(['ok' => true, 'pin' => $pin]);
+
+    case 'admin_passwords':
+        if (!$isAdmin) fail('No autorizado', 401);
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('Método no permitido', 405);
+        $newApp   = (string)($_POST['app_password'] ?? '');
+        $newAdmin = (string)($_POST['admin_password'] ?? '');
+        if ($newApp === '' && $newAdmin === '') fail('No has escrito ninguna contraseña nueva');
+        if ($newApp !== '' && (mb_strlen($newApp) < 4 || mb_strlen($newApp) > 100)) {
+            fail('La contraseña de alumnos debe tener entre 4 y 100 caracteres');
+        }
+        if ($newAdmin !== '' && (mb_strlen($newAdmin) < 8 || mb_strlen($newAdmin) > 100)) {
+            fail('La contraseña de administración debe tener entre 8 y 100 caracteres');
+        }
+        // Las dos contraseñas tienen que ser distintas (si no, cualquier alumno sería admin)
+        $finalAppSame = $newApp !== '' && ($newApp === $newAdmin || ($newAdmin === '' && password_verify($newApp, $config['admin_hash'])));
+        $finalAdminSame = $newAdmin !== '' && $newApp === '' && password_verify($newAdmin, $config['app_hash']);
+        if ($finalAppSame || $finalAdminSame) fail('La contraseña de alumnos y la de administración tienen que ser distintas');
+
+        if ($newApp !== '')   $config['app_hash']   = password_hash($newApp, PASSWORD_DEFAULT);
+        if ($newAdmin !== '') $config['admin_hash'] = password_hash($newAdmin, PASSWORD_DEFAULT);
+        $config['updated_at'] = date('c');
+        saveConfig($config);
+        out(['ok' => true]);
 
     case 'admin_delete':
         if (!$isAdmin) fail('No autorizado', 401);

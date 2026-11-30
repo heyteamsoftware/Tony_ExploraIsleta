@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="img/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
 
@@ -38,6 +38,7 @@
       <strong>Explora Isleta</strong>
       <span id="userLabel"></span>
     </div>
+    <button id="btnKeys" class="btn ghost small admin-only" aria-label="Cambiar contraseñas">Claves</button>
     <button id="btnLegend" class="btn ghost small" aria-label="Filtrar tipos">Filtros</button>
     <button id="btnLogout" class="btn ghost small">Salir</button>
   </header>
@@ -120,6 +121,26 @@
     <button id="viewDelete" class="btn danger hidden">Borrar mi marca</button>
   </div>
 
+  <!-- Cambiar contraseñas (solo admin) -->
+  <div id="keysSheet" class="sheet hidden" role="dialog" aria-label="Cambiar contraseñas">
+    <div class="sheet-head">
+      <h2>Cambiar contraseñas</h2>
+      <button class="close" data-close="keysSheet" aria-label="Cerrar">✕</button>
+    </div>
+    <form id="keysForm" autocomplete="off">
+      <p class="muted">Deja en blanco la que no quieras cambiar.</p>
+      <label class="label" for="keyApp">Nueva contraseña de alumnos</label>
+      <input id="keyApp" class="text-input" type="password" autocomplete="new-password" minlength="4" maxlength="100">
+      <p class="muted">Si la cambias, todo el alumnado tendrá que volver a entrar con la nueva.</p>
+      <label class="label" for="keyAdmin">Nueva contraseña de administración</label>
+      <input id="keyAdmin" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="100">
+      <p class="muted">Mínimo 8 caracteres.</p>
+      <label class="inline-check"><input id="keyShow" type="checkbox"> Mostrar lo que escribo</label>
+      <p id="keysError" class="error" role="alert"></p>
+      <button id="keysSubmit" type="submit" class="btn primary big">Guardar contraseñas</button>
+    </form>
+  </div>
+
   <!-- Foto ampliada -->
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-label="Foto ampliada">
     <img id="lightboxImg" alt="Foto ampliada">
@@ -130,6 +151,6 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script src="js/types.js?v=1"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>

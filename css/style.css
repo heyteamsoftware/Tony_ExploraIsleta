@@ -194,3 +194,13 @@ textarea:focus { border-color: var(--blue-2); }
 /* ===== Modo administrador ===== */
 body.admin-mode .topbar { background: var(--wine); }
 #viewEdit { margin-top: 12px; }
+
+/* Solo visible en modo administrador */
+.admin-only { display: none !important; }
+body.admin-mode .admin-only { display: inline-flex !important; }
+.text-input {
+  width: 100%; padding: 12px; font-size: 1rem; border: 2px solid var(--line); border-radius: 12px; outline: none;
+}
+.text-input:focus { border-color: var(--blue-2); }
+.inline-check { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 600; cursor: pointer; }
+.inline-check input { width: 18px; height: 18px; accent-color: var(--blue); }

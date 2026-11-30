@@ -3,7 +3,7 @@
 Mapa colaborativo para que el alumnado explore el barrio de **La Isleta** (Las Palmas de Gran Canaria) y marque con chinchetas las cosas que se pueden mejorar.
 
 **App:** https://cifptonygallardo.sargo-kanyu.ts.net/exploraisleta/
-**Contraseña de entrada:** `isleta`
+**Contraseña de entrada:** te la da el profesorado.
 
 ## Cómo funciona
 
@@ -16,6 +16,20 @@ Mapa colaborativo para que el alumnado explore el barrio de **La Isleta** (Las P
 ### Modo administrador
 
 Entrando con el nombre **`admin`** y la contraseña de administración se activa el modo administrador (barra superior granate). Al tocar cualquier marca aparecen los botones **Editar marca** (tipo, descripción y foto: cambiarla o quitarla) y **Borrar marca**. El nombre `admin` está reservado: no se puede usar con la contraseña normal.
+
+En modo administrador aparece también el botón **Claves**, para cambiar la contraseña de alumnos y la de administración sin tocar el servidor.
+
+### Contraseñas
+
+Las contraseñas **no están en el código ni en este repositorio**. El servidor guarda solo sus hashes (no se pueden leer) en `data/config.php`, que no se sube a git y que la web no sirve.
+
+Si se instala la app desde cero hay que crear ese fichero una vez en el servidor, con dueño `www-data`:
+
+```bash
+php -r '$c = ["app_hash" => password_hash($argv[1], PASSWORD_DEFAULT), "admin_hash" => password_hash($argv[2], PASSWORD_DEFAULT)]; echo "<?php\nreturn " . var_export($c, true) . ";\n";' CLAVE_ALUMNOS CLAVE_ADMIN > data/config.php
+```
+
+Después se pueden cambiar desde la app con el botón **Claves**.
 
 ### Tipos de marca
 
@@ -68,4 +82,3 @@ sftp webdeploy@172.30.61.200
 
 No hay despliegue automático desde GitHub. El servidor antiguo (Oracle) está congelado y no se usa.
 
-Para cambiar las contraseñas, edita `APP_PASSWORD` y `ADMIN_PASSWORD` en `api.php`.
